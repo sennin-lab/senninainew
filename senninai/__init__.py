@@ -1,6 +1,3 @@
-"""senninai — a tiny fish brain."""
+"""senninai — 日本語の日常会話・簡単な質問に答える小型チャットモデル。"""
 
-from .config import SenninaiConfig, TrainConfig
-from .model import Senninai
-
-__version__ = "0.1.0"
+__version__ = "1.0.0"

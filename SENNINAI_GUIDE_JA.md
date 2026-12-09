@@ -8,29 +8,26 @@ CPU、Google Colab（GPU / TPU）、ブラウザ（ONNX）で動きます。
 
 ## 1. 配布物
 
-| zip | 中身 | 用途 |
-|---|---|---|
-| `senninai-code.zip` | コード一式（データ・学習済みモデルは含まない） | 開発・実行 |
-| `senninai-data.zip` | 学習データ `data/ja_chat.jsonl` のみ | 学習データの差し替え・管理 |
+| ファイル | 中身 |
+|---|---|
+| `senninai-ja.zip` | コードと学習データ（`data/ja_chat.jsonl`）を1つにまとめたもの |
 
-展開すると次の配置になります。
+展開すると次の配置になります。学習済みモデル・ONNXなどの生成物は含みません。
 
 ```
 senninai-ja/
-├── senninai/        … 本体（モデル・学習・推論）
-├── tools/           … 微調整、ONNX書き出し、Colab生成
-├── web/             … ブラウザ版（index.html / app.js / chat-core.js）
-├── tests/           … テスト（Python と Node.js）
+├── senninai/            … 本体（モデル・学習・推論）
+├── tools/               … 微調整、ONNX書き出し、公開データ取り込み、Colab生成
+├── web/                 … ブラウザ版（index.html / app.js / chat-core.js）
+├── tests/               … テスト（Python と Node.js）
 ├── data/
-│   ├── ja_chat.jsonl   … 学習データ（senninai-data.zip から配置）
-│   └── README_DATA.md  … データの説明
-├── docs/            … 元の GuppyLM のデモ（参考用）
-└── train_chat_ja.ipynb … Colab 用ノートブック
+│   ├── ja_chat.jsonl    … 学習データ（同梱サンプル39件）
+│   ├── ja_tokenizer.json … 同梱データから作ったトークナイザ
+│   └── README_DATA.md   … データの説明
+├── train_chat_ja.ipynb  … Colab 用ノートブック
+├── README.md
+└── SENNINAI_GUIDE_JA.md … このファイル
 ```
-
-両方のzipを同じ場所に展開すると、上の配置になります。
-
----
 
 ## 2. ファイルの役割
 
@@ -44,9 +41,9 @@ senninai-ja/
 | `senninai/chat_ja.py` | 推論（CLIでの対話）。`--quant` で CPU の int8 量子化 |
 | `tools/finetune_pretrained.py` | 事前学習済みモデルの微調整（LoRA 対応） |
 | `tools/export_chat_onnx.py` | ONNX への書き出し（int8 量子化、ブラウザ用の付属ファイル作成） |
+| `tools/import_public_ja.py` | 公開の日本語データセットを学習形式（messages）に変換 |
 | `tools/make_colab_ja.py` | Colab ノートブックの生成 |
 | `web/chat-core.js` | ブラウザ／Node 共通のトークナイザ・チャット形式・サンプリング |
-| `senninai/` 以外の `senninai/*.py`（`config.py`, `model.py`, `train.py` など） | 元の GuppyLM 由来のコード（魚キャラ用・参考） |
 
 ---
 
@@ -136,7 +133,7 @@ python -m senninai.chat_ja --ckpt checkpoints/ja_chat/best_model.pt --tokenizer 
 
 1. `train_chat_ja.ipynb` を Colab で開く
 2. ランタイムを **GPU（T4）** か **TPU** にする
-3. `senninai-code.zip` と `senninai-data.zip` の両方をアップロードする
+3. `senninai-ja.zip` をアップロードする（展開先は `/content/senninai-ja`）
 4. 上から順にセルを実行する（Drive に接続し、学習結果を `MyDrive/senninai_ja` に保存）
 
 - TPU は `--device auto` で自動選択されます（Colab の TPU ランタイムには `torch_xla` が入っています）。
@@ -181,6 +178,62 @@ python -m http.server -d web 8000     # → http://localhost:8000
 
 ---
 
+## 5b. 公開データセットで学習する
+
+公開の日本語データを使うと、同梱のサンプル（39件）より大幅に多様なデータで学習できます。
+
+### 推奨データ: izumi-lab/llm-japanese-dataset-vanilla
+
+| 項目 | 内容 |
+|---|---|
+| 列 | `instruction` / `input` / `output` |
+| 規模 | 約250万件 |
+| ライセンス | CC-BY-SA 4.0（出典表示と、同じ条件での共有が必要） |
+
+### 取り込み（変換）
+
+```bash
+pip install datasets
+# Hugging Face からストリーミングで必要な件数だけ取る（全件のダウンロードは不要）
+python tools/import_public_ja.py --max_samples 100000 --out data/ja_public.jsonl
+
+# ダウンロード済みの JSONL を使う場合
+python tools/import_public_ja.py --local data-cc-by-sa.jsonl --max_samples 100000
+```
+
+| オプション | 既定 | 意味 |
+|---|---|---|
+| `--max_samples` | 100000 | 採用する件数の上限 |
+| `--max_out` | 800 | 応答の最大文字数（長文は除外） |
+| `--max_user` | 600 | 指示・入力の最大文字数 |
+| `--shuffle_buffer` | 10000 | ストリーミング時の混ぜ具合 |
+
+変換時に次を除外します: 指示が空のもの、応答が極端に短い・長いもの、同じ文字の繰り返しだけのもの、重複。
+同時に `data/SOURCES_ja_public.md`（出典・ライセンス・件数）が作られます。
+
+### 学習する
+
+```bash
+python -m senninai.prepare_chat --data data/ja_public.jsonl --tokenizer data/ja_tokenizer.json
+python -m senninai.train_chat --data data/ja_public.jsonl --tokenizer data/ja_tokenizer.json \
+    --out checkpoints/ja_public --preset small --steps 20000
+```
+
+最初は `--max_samples 20000` 程度で試し、性能を見てから増やしてください。
+
+### ライセンスの注意
+
+- 出典（`izumi-lab/llm-japanese-dataset-vanilla`）を表示してください。
+- 変換したデータも CC-BY-SA 4.0 の条件で共有する必要があります。
+- 学習したモデルを公開・商用利用する場合は、ライセンス条件を必ず確認してください（本書は法的助言ではありません）。
+
+### 注意: 実行環境について
+
+このプロジェクトの作業環境からはHugging Faceへ接続できなかったため、**取り込みの実データでの動作は未確認**です。
+変換ロジックは同じ列構成の疑似データで検証しています。初回は小さい件数（例: 1000件）で試してください。
+
+---
+
 ## 6. テスト
 
 ```bash
@@ -219,4 +272,3 @@ NODE_PATH=<onnxruntime-node を入れた node_modules> node tests/js/e2e_test.js
 - 同梱データだけでは、学習データにない質問に答えられません。
 - ブラウザ版は KV キャッシュがなく、生成のたびに全文を計算します。文が長いと遅くなります。
 - 本記録の速度は CPU 1 コアでの測定です（int8: 約1.7ms/トークン、fp32: 約4.7ms/トークン）。GPU・TPU・ブラウザの速度は未測定です。
-- 元の GuppyLM 由来の魚キャラのデモ（`docs/`、`use_senninai.ipynb`、`train_senninai.ipynb`）は参考用です。

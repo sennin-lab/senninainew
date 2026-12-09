@@ -1,14 +1,6 @@
 """torch 不要の単体テスト: python tests/test_chat_format.py"""
 import os, sys, json, tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-# senninai/__init__.py は model（torch）を読み込むため、純粋ロジックのテストでは差し替える
-import types
-try:
-    import torch  # noqa: F401
-except ImportError:
-    _stub = types.ModuleType("senninai.model")
-    _stub.senninai = object
-    sys.modules["senninai.model"] = _stub
 from tokenizers import Tokenizer
 from senninai.prepare_data import train_tokenizer
 from senninai.chat_format import (IM_END_ID, IM_START_ID, PAD_ID, to_messages,
@@ -52,7 +44,7 @@ assert len(p2) <= 256 - 100 - 1
 
 # 6. senninai 形式の既存データ（9M 版）もそのまま読める
 with open(os.path.join(tmp, "d.jsonl"), "w", encoding="utf-8") as f:
-    f.write(json.dumps({"input": "hi guppy", "output": "hello.", "category": "greeting"}) + "\n")
+    f.write(json.dumps({"input": "こんにちは", "output": "こんにちは。", "category": "greeting"}) + "\n")
 print("ALL TESTS PASSED")
 
 
